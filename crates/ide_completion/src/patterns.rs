@@ -78,6 +78,11 @@ pub(crate) fn determine_location(
         }
         return attribute_arguments(frame, &words);
     }
+    let item = without_visibility(frame, segment);
+    if item.is_empty() && !segment.is_empty() {
+        return Some(ImmediateLocation::VisibleItem);
+    }
+    let segment = item;
     if let ["var", "<", rest @ ..] = segment
         && !rest.contains(&">")
     {
@@ -136,6 +141,18 @@ fn without_attributes<'text>(mut words: &'text [&'text str]) -> &'text [&'text s
         words = &words[end..];
     }
     words
+}
+
+/// WESL global declarations may start with a visibility, which follows the
+/// item's attributes. The declaration after it is classified as usual.
+fn without_visibility<'text>(
+    frame: &Frame<'_>,
+    segment: &'text [&'text str],
+) -> &'text [&'text str] {
+    match segment {
+        ["public" | "private", rest @ ..] if frame.opener.is_empty() => rest,
+        _ => segment,
+    }
 }
 
 fn type_or_template_position(
@@ -204,7 +221,8 @@ fn delimiter_frames<'text>(words: &'text [&'text str]) -> Option<Vec<Frame<'text
         let frame = frames.last_mut()?;
         match word {
             "{" | "(" | "[" => {
-                let segment = without_attributes(&words[frame.segment..index]);
+                let segment =
+                    without_visibility(frame, without_attributes(&words[frame.segment..index]));
                 let role = if word == "{" && segment.starts_with(&["else", "if"]) {
                     "if"
                 } else if word == "{" {

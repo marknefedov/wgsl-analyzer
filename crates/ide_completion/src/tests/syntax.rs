@@ -392,3 +392,72 @@ fn attributes_before_bodies() {
         assert!(keywords(source).is_empty(), "{source}");
     }
 }
+
+fn wesl(source: &str) -> String {
+    format!("//- /main.wesl edition:2026_pre\n{source}")
+}
+
+#[test]
+fn visibility_before_items() {
+    for source in ["$0", "pub$0", "struct S {}\n$0"] {
+        let names = keywords(&wesl(source));
+        for name in ["public", "private"] {
+            assert!(names.iter().any(|item| item == name), "{source}: {names:?}");
+        }
+    }
+    for source in ["$0", "pub$0"] {
+        let names = keywords(source);
+        assert!(
+            !names.iter().any(|item| item == "public"),
+            "{source}: {names:?}"
+        );
+    }
+    for source in [
+        "public $0",
+        "private $0",
+        "@compute public $0",
+        "const x = 1;\npublic st$0",
+    ] {
+        let names = keywords(&wesl(source));
+        assert_eq!(
+            names,
+            ["struct", "fn", "var", "const", "override", "alias"],
+            "{source}"
+        );
+    }
+    for (source, expected) in [
+        (
+            "public var<$0",
+            vec!["private", "workgroup", "uniform", "storage"],
+        ),
+        ("private var<storage, $0", vec!["read", "read_write"]),
+        ("public fn f(@$0", vec!["builtin", "location"]),
+        ("public fn f() -> @$0", vec!["builtin", "location"]),
+    ] {
+        let names = keywords(&wesl(source));
+        for name in expected {
+            assert!(names.iter().any(|item| item == name), "{source}: {names:?}");
+        }
+    }
+    for source in [
+        "public alias A = $0",
+        "public const x: $0",
+        "public fn f(a: $0",
+    ] {
+        assert!(
+            labels(&wesl(source)).iter().any(|name| name == "vec4"),
+            "{source}"
+        );
+    }
+    for source in ["public @$0", "public public $0", "public fn f() { $0 }"] {
+        let names = keywords(&wesl(source));
+        assert!(
+            !names.iter().any(|item| item == "struct"),
+            "{source}: {names:?}"
+        );
+        assert!(
+            !names.iter().any(|item| item == "builtin"),
+            "{source}: {names:?}"
+        );
+    }
+}

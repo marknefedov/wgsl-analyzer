@@ -29,8 +29,11 @@ pub(crate) fn complete_syntax(
                 "diagnostic",
             ]);
             if context.file_id.edition(context.db).at_least_wesl_0_0_1() {
-                add(&["import"]);
+                add(&["import", "public", "private"]);
             }
+        },
+        Some(ImmediateLocation::VisibleItem) => {
+            add(&["struct", "fn", "var", "const", "override", "alias"]);
         },
         Some(ImmediateLocation::StatementList {
             break_allowed,

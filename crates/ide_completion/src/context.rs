@@ -100,6 +100,8 @@ impl<'db> CompletionContext<'db> {
 #[derive(Debug)]
 pub(crate) enum ImmediateLocation {
     ItemList,
+    /// After `public` or `private`, where only a declaration may follow.
+    VisibleItem,
     StatementList {
         break_allowed: bool,
         continue_allowed: bool,
