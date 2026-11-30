@@ -461,3 +461,68 @@ fn visibility_before_items() {
         );
     }
 }
+
+#[test]
+fn global_compound_declarations() {
+    for source in [
+        "@if(A) { $0 }",
+        "@if(A) { const x = 1; $0 }",
+        "@if(A) { @if(B) { $0 } }",
+    ] {
+        let names = keywords(&wesl(source));
+        for name in ["struct", "fn", "const_assert", "public", "private"] {
+            assert!(names.iter().any(|item| item == name), "{source}: {names:?}");
+        }
+        for name in ["import", "enable", "requires", "diagnostic", "let"] {
+            assert!(
+                !names.iter().any(|item| item == name),
+                "{source}: {names:?}"
+            );
+        }
+    }
+    assert_eq!(
+        keywords(&wesl("@if(A) { public $0 }")),
+        ["struct", "fn", "var", "const", "override", "alias"]
+    );
+    for (source, expected) in [
+        (
+            "@if(A) { public var<$0 }",
+            vec!["private", "workgroup", "uniform", "storage"],
+        ),
+        (
+            "@if(A) { public fn f(@$0) {} }",
+            vec!["builtin", "location"],
+        ),
+        (
+            "@if(A) { @if(B) { private fn f(@$0) {} } }",
+            vec!["builtin"],
+        ),
+    ] {
+        let names = keywords(&wesl(source));
+        for name in expected {
+            assert!(names.iter().any(|item| item == name), "{source}: {names:?}");
+        }
+    }
+    assert!(
+        labels(&wesl("@if(A) { public alias A = $0 }"))
+            .iter()
+            .any(|name| name == "vec4")
+    );
+    for source in [
+        "@if(A) { fn f() { $0 } }",
+        "@if(A) { fn f() { { $0 } } }",
+        "@if(A) { struct S { $0 } }",
+    ] {
+        let names = keywords(&wesl(source));
+        assert!(
+            !names.iter().any(|item| item == "struct"),
+            "{source}: {names:?}"
+        );
+        assert!(
+            !names.iter().any(|item| item == "public"),
+            "{source}: {names:?}"
+        );
+    }
+    let names = keywords(&wesl("fn f() { public $0 }"));
+    assert!(!names.iter().any(|item| item == "fn"), "{names:?}");
+}

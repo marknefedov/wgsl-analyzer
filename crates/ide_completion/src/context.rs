@@ -99,7 +99,11 @@ impl<'db> CompletionContext<'db> {
 
 #[derive(Debug)]
 pub(crate) enum ImmediateLocation {
-    ItemList,
+    ItemList {
+        /// Directives and imports are only allowed at the top of the module,
+        /// not inside a WESL global compound declaration.
+        directives: bool,
+    },
     /// After `public` or `private`, where only a declaration may follow.
     VisibleItem,
     StatementList {
