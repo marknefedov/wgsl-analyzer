@@ -2,6 +2,7 @@ use dprint_core_macros::sc;
 use syntax::{AstNode as _, SyntaxKind, ast};
 
 use crate::{
+    FormattingOptions,
     ast_parse::{
         DiscardBlankspace, DiscardBraces, DiscardComma, NoTrivia, StopAtNewline, Succeeding,
         parse_end, parse_many_nodes_with, parse_node_with, syntax_iter,
@@ -18,12 +19,16 @@ use crate::{
 };
 
 pub(crate) fn gen_struct_declaration(
-    node: &ast::StructDeclaration
+    options: &FormattingOptions,
+    node: &ast::StructDeclaration,
 ) -> FormatDocumentResult<PrintItemBuffer> {
     // === Parse ===
     let mut syntax = syntax_iter(node.syntax());
 
-    parse_node_with(&mut syntax, NoTrivia).expect_kind(SyntaxKind::Struct)?;
+    let item_visibility =
+        parse_node_with(&mut syntax, NoTrivia).only_if_kind(SyntaxKind::Visibility, &mut syntax);
+    let item_struct =
+        parse_node_with(&mut syntax, DiscardBlankspace).expect_kind(SyntaxKind::Struct)?;
     let item_name =
         parse_node_with(&mut syntax, DiscardBlankspace).expect_kind(SyntaxKind::Name)?;
     let item_body =
@@ -33,19 +38,27 @@ pub(crate) fn gen_struct_declaration(
     // === Format ===
     let mut formatted = PrintItemBuffer::default();
 
+    // Visibility
+    if let Some(item_visibility) = item_visibility {
+        formatted.extend(gen_node_with_trivia(options, &item_visibility)?);
+        formatted.request(Request::expect(RequestItem::Space));
+    }
     // Struct
-    formatted.push_sc(sc!("struct"));
+    formatted.extend(gen_node_with_trivia(options, &item_struct)?);
     formatted.request(Request::expect(RequestItem::Space));
     formatted.request(Request::expect(RequestItem::Space));
-    formatted.extend(gen_node_with_trivia(&item_name)?);
+    formatted.extend(gen_node_with_trivia(options, &item_name)?);
     // Body
     formatted.request(Request::expect(RequestItem::Space));
-    formatted.extend(gen_node_with_trivia(&item_body)?);
+    formatted.extend(gen_node_with_trivia(options, &item_body)?);
 
     Ok(formatted)
 }
 
-pub(crate) fn gen_struct_body(body: &ast::StructBody) -> FormatDocumentResult<PrintItemBuffer> {
+pub(crate) fn gen_struct_body(
+    options: &FormattingOptions,
+    body: &ast::StructBody,
+) -> FormatDocumentResult<PrintItemBuffer> {
     // === Parse ===
     let mut syntax = syntax_iter(body.syntax());
 
@@ -75,12 +88,12 @@ pub(crate) fn gen_struct_body(body: &ast::StructBody) -> FormatDocumentResult<Pr
                 formatted.request(Request::expect(RequestItem::LineBreak));
             }
 
-            formatted.extend(gen_node_preceding_trivia(&member)?);
-            formatted.extend(gen_node_content(&member)?);
+            formatted.extend(gen_node_preceding_trivia(options, &member)?);
+            formatted.extend(gen_node_content(options, &member)?);
             if member.has_content() {
                 formatted.push_sc(sc!(","));
             }
-            formatted.extend(gen_node_succeeding_trivia(&member)?);
+            formatted.extend(gen_node_succeeding_trivia(options, &member)?);
         }
     }
 
@@ -102,7 +115,8 @@ pub(crate) fn gen_struct_body(body: &ast::StructBody) -> FormatDocumentResult<Pr
 }
 
 pub(crate) fn gen_struct_member(
-    member: &ast::StructMember
+    options: &FormattingOptions,
+    member: &ast::StructMember,
 ) -> FormatDocumentResult<PrintItemBuffer> {
     // === Parse ===
     let mut syntax = syntax_iter(member.syntax());
@@ -117,11 +131,11 @@ pub(crate) fn gen_struct_member(
     // === Format ===
     let mut formatted = PrintItemBuffer::default();
 
-    formatted.extend(gen_node_with_trivia(&item_name)?);
+    formatted.extend(gen_node_with_trivia(options, &item_name)?);
     formatted.push_sc(sc!(":"));
     formatted.request(Request::expect(RequestItem::Space));
     //The colon should immediately follow the name, we intentionally move the comment
-    formatted.extend(gen_node_with_trivia(&item_type_specifier)?);
+    formatted.extend(gen_node_with_trivia(options, &item_type_specifier)?);
 
     Ok(formatted)
 }
