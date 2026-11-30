@@ -15,7 +15,7 @@ pub(crate) fn complete_syntax(
         }
     };
     match &context.completion_location {
-        Some(ImmediateLocation::ItemList) => {
+        Some(ImmediateLocation::ItemList { directives }) => {
             add(&[
                 "struct",
                 "fn",
@@ -23,14 +23,20 @@ pub(crate) fn complete_syntax(
                 "const",
                 "override",
                 "alias",
-                "enable",
-                "requires",
                 "const_assert",
-                "diagnostic",
             ]);
-            if context.file_id.edition(context.db).at_least_wesl_0_0_1() {
-                add(&["import"]);
+            if *directives {
+                add(&["enable", "requires", "diagnostic"]);
             }
+            if context.file_id.edition(context.db).at_least_wesl_0_0_1() {
+                if *directives {
+                    add(&["import"]);
+                }
+                add(&["public", "private"]);
+            }
+        },
+        Some(ImmediateLocation::VisibleItem) => {
+            add(&["struct", "fn", "var", "const", "override", "alias"]);
         },
         Some(ImmediateLocation::StatementList {
             break_allowed,

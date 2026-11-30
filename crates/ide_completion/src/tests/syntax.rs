@@ -392,3 +392,137 @@ fn attributes_before_bodies() {
         assert!(keywords(source).is_empty(), "{source}");
     }
 }
+
+fn wesl(source: &str) -> String {
+    format!("//- /main.wesl edition:2026_pre\n{source}")
+}
+
+#[test]
+fn visibility_before_items() {
+    for source in ["$0", "pub$0", "struct S {}\n$0"] {
+        let names = keywords(&wesl(source));
+        for name in ["public", "private"] {
+            assert!(names.iter().any(|item| item == name), "{source}: {names:?}");
+        }
+    }
+    for source in ["$0", "pub$0"] {
+        let names = keywords(source);
+        assert!(
+            !names.iter().any(|item| item == "public"),
+            "{source}: {names:?}"
+        );
+    }
+    for source in [
+        "public $0",
+        "private $0",
+        "@compute public $0",
+        "const x = 1;\npublic st$0",
+    ] {
+        let names = keywords(&wesl(source));
+        assert_eq!(
+            names,
+            ["struct", "fn", "var", "const", "override", "alias"],
+            "{source}"
+        );
+    }
+    for (source, expected) in [
+        (
+            "public var<$0",
+            vec!["private", "workgroup", "uniform", "storage"],
+        ),
+        ("private var<storage, $0", vec!["read", "read_write"]),
+        ("public fn f(@$0", vec!["builtin", "location"]),
+        ("public fn f() -> @$0", vec!["builtin", "location"]),
+    ] {
+        let names = keywords(&wesl(source));
+        for name in expected {
+            assert!(names.iter().any(|item| item == name), "{source}: {names:?}");
+        }
+    }
+    for source in [
+        "public alias A = $0",
+        "public const x: $0",
+        "public fn f(a: $0",
+    ] {
+        assert!(
+            labels(&wesl(source)).iter().any(|name| name == "vec4"),
+            "{source}"
+        );
+    }
+    for source in ["public @$0", "public public $0", "public fn f() { $0 }"] {
+        let names = keywords(&wesl(source));
+        assert!(
+            !names.iter().any(|item| item == "struct"),
+            "{source}: {names:?}"
+        );
+        assert!(
+            !names.iter().any(|item| item == "builtin"),
+            "{source}: {names:?}"
+        );
+    }
+}
+
+#[test]
+fn global_compound_declarations() {
+    for source in [
+        "@if(A) { $0 }",
+        "@if(A) { const x = 1; $0 }",
+        "@if(A) { @if(B) { $0 } }",
+    ] {
+        let names = keywords(&wesl(source));
+        for name in ["struct", "fn", "const_assert", "public", "private"] {
+            assert!(names.iter().any(|item| item == name), "{source}: {names:?}");
+        }
+        for name in ["import", "enable", "requires", "diagnostic", "let"] {
+            assert!(
+                !names.iter().any(|item| item == name),
+                "{source}: {names:?}"
+            );
+        }
+    }
+    assert_eq!(
+        keywords(&wesl("@if(A) { public $0 }")),
+        ["struct", "fn", "var", "const", "override", "alias"]
+    );
+    for (source, expected) in [
+        (
+            "@if(A) { public var<$0 }",
+            vec!["private", "workgroup", "uniform", "storage"],
+        ),
+        (
+            "@if(A) { public fn f(@$0) {} }",
+            vec!["builtin", "location"],
+        ),
+        (
+            "@if(A) { @if(B) { private fn f(@$0) {} } }",
+            vec!["builtin"],
+        ),
+    ] {
+        let names = keywords(&wesl(source));
+        for name in expected {
+            assert!(names.iter().any(|item| item == name), "{source}: {names:?}");
+        }
+    }
+    assert!(
+        labels(&wesl("@if(A) { public alias A = $0 }"))
+            .iter()
+            .any(|name| name == "vec4")
+    );
+    for source in [
+        "@if(A) { fn f() { $0 } }",
+        "@if(A) { fn f() { { $0 } } }",
+        "@if(A) { struct S { $0 } }",
+    ] {
+        let names = keywords(&wesl(source));
+        assert!(
+            !names.iter().any(|item| item == "struct"),
+            "{source}: {names:?}"
+        );
+        assert!(
+            !names.iter().any(|item| item == "public"),
+            "{source}: {names:?}"
+        );
+    }
+    let names = keywords(&wesl("fn f() { public $0 }"));
+    assert!(!names.iter().any(|item| item == "fn"), "{names:?}");
+}

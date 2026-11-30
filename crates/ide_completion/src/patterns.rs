@@ -28,6 +28,9 @@ struct Frame<'text> {
     segment: usize,
     closed: &'text str,
     templates: usize,
+    /// The frame holds global declarations: the module itself, or a WESL
+    /// global compound declaration such as `@if(X) { ... }` within it.
+    module: bool,
 }
 
 /// Work from significant tokens before the word being edited. Parser recovery
@@ -78,6 +81,11 @@ pub(crate) fn determine_location(
         }
         return attribute_arguments(frame, &words);
     }
+    let item = without_visibility(frame, segment);
+    if item.is_empty() && !segment.is_empty() {
+        return Some(ImmediateLocation::VisibleItem);
+    }
+    let segment = item;
     if let ["var", "<", rest @ ..] = segment
         && !rest.contains(&">")
     {
@@ -136,6 +144,18 @@ fn without_attributes<'text>(mut words: &'text [&'text str]) -> &'text [&'text s
         words = &words[end..];
     }
     words
+}
+
+/// WESL global declarations may start with a visibility, which follows the
+/// item's attributes. The declaration after it is classified as usual.
+fn without_visibility<'text>(
+    frame: &Frame<'_>,
+    segment: &'text [&'text str],
+) -> &'text [&'text str] {
+    match segment {
+        ["public" | "private", rest @ ..] if frame.module => rest,
+        _ => segment,
+    }
 }
 
 fn type_or_template_position(
@@ -199,12 +219,16 @@ fn type_or_template_position(
 }
 
 fn delimiter_frames<'text>(words: &'text [&'text str]) -> Option<Vec<Frame<'text>>> {
-    let mut frames = vec![Frame::default()];
+    let mut frames = vec![Frame {
+        module: true,
+        ..Frame::default()
+    }];
     for (index, word) in words.iter().copied().enumerate() {
         let frame = frames.last_mut()?;
         match word {
             "{" | "(" | "[" => {
-                let segment = without_attributes(&words[frame.segment..index]);
+                let segment =
+                    without_visibility(frame, without_attributes(&words[frame.segment..index]));
                 let role = if word == "{" && segment.starts_with(&["else", "if"]) {
                     "if"
                 } else if word == "{" {
@@ -234,6 +258,7 @@ fn delimiter_frames<'text>(words: &'text [&'text str]) -> Option<Vec<Frame<'text
                 } else {
                     ""
                 };
+                let module = frame.module && word == "{" && role == "block";
                 frames.push(Frame {
                     opener: word,
                     role,
@@ -241,6 +266,7 @@ fn delimiter_frames<'text>(words: &'text [&'text str]) -> Option<Vec<Frame<'text
                     segment: index + 1,
                     closed: "",
                     templates: 0,
+                    module,
                 });
             },
             "}" | ")" | "]" => {
@@ -391,8 +417,10 @@ fn list_location(frames: &[Frame<'_>]) -> Option<ImmediateLocation> {
     if frame.opener == "(" && frame.role == "for" {
         return Some(ImmediateLocation::ForInitializer);
     }
-    if frame.opener.is_empty() {
-        return Some(ImmediateLocation::ItemList);
+    if frame.module {
+        return Some(ImmediateLocation::ItemList {
+            directives: frame.opener.is_empty(),
+        });
     }
     if frame.role == "switch" {
         return Some(ImmediateLocation::SwitchCase);
