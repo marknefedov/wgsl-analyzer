@@ -1,0 +1,71 @@
+name: Retry unacquired jobs
+
+# GitHub-hosted macOS arm64 runners are intermittently short on capacity
+# (https://github.com/actions/runner-images/issues/15291): a job waits for a
+# runner that never comes online and is cancelled after 15 minutes with "The
+# job was not acquired by Runner of type hosted even after multiple attempts".
+# Re-run such runs, but only when every other failure is a consequence of
+# that, so real failures are never retried.
+on:
+  workflow_run:
+    workflows:
+      - Continuous integration
+      - Release
+      - Update Actions Caches
+      - Weekly beta CI test
+    types:
+      - completed
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Retry
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' ||
+      github.event.workflow_run.conclusion == 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # list jobs and re-run them
+      checks: read # read job annotations
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      # Total attempts per run, including the first one.
+      MAX_ATTEMPTS: 5
+      # Jobs that only aggregate the results of other jobs; they fail whenever
+      # an unacquired job is cancelled.
+      AGGREGATE_JOBS: conclusion
+    steps:
+      - name: Re-run if jobs were not acquired by a runner
+        run: |
+          set -euo pipefail
+          jobs=$(gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | [.id, .conclusion, .name] | @tsv')
+          unacquired=0
+          blocking=0
+          while IFS=$'\t' read -r id conclusion name; do
+            [ -n "${id}" ] || continue
+            if gh api "repos/${REPOSITORY}/check-runs/${id}/annotations" --jq '.[].message' \
+              | grep -q 'was not acquired by Runner'; then
+              echo "Not acquired: ${name}"
+              unacquired=$((unacquired + 1))
+            elif [ "${conclusion}" = failure ] && ! grep -qxF "${name}" <<< "${AGGREGATE_JOBS}"; then
+              echo "Failed: ${name}"
+              blocking=$((blocking + 1))
+            fi
+          done <<< "${jobs}"
+
+          if [ "${unacquired}" -eq 0 ]; then
+            echo "No job was left without a runner; nothing to retry."
+          elif [ "${blocking}" -gt 0 ]; then
+            echo "::warning::Not retrying: ${blocking} job(s) failed for other reasons."
+          elif [ "${RUN_ATTEMPT}" -ge "${MAX_ATTEMPTS}" ]; then
+            echo "::warning::Not retrying: run already made ${RUN_ATTEMPT} attempts."
+          else
+            echo "Re-running ${unacquired} unacquired job(s) (attempt $((RUN_ATTEMPT + 1)) of ${MAX_ATTEMPTS})."
+            gh api -X POST "repos/${REPOSITORY}/actions/runs/${RUN_ID}/rerun-failed-jobs"
+          fi
