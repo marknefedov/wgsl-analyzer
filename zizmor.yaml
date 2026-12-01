@@ -8,3 +8,4 @@ rules:
   dangerous-triggers:
     ignore:
       - welcome.yaml # Necessary to leave the welcome comment on PRs from forks
+      - retry-unacquired-jobs.yaml # Only calls the API on the triggering run; never checks out its code
